@@ -22,8 +22,19 @@
 #     matching BLOCK_FILES (this repository's own never-commit list);
 #   - files larger than LARGE_FILE_MB;
 #   - text that looks like PHI: SSNs, MRN-like numbers (7+ digits), phone
-#     numbers everywhere; email addresses in notes and outputs; full dates
-#     only in outputs (notebooks, tables, HTML, text), not in code or notes;
+#     numbers and full dates (2024-03-05, 2024_03_05, 3/5/2024, 05.03.2024,
+#     month names such as March 5, 2024 or 05MAR2024, and after an
+#     underscore) everywhere, in code, notes and outputs alike, and in file
+#     and folder names; email addresses in notes and outputs. A
+#     date only an example needs is written as a placeholder, <YYYY-MM-DD>,
+#     which never matches. Dates pass in preprint IDs, calendar versions of
+#     packages, the registry's snapshot names (nclr_ or rdw_ then the date),
+#     conda pins in environment*.yml, uv.lock upload times and its
+#     exclude-newer line, a CITATION.cff date-released: line, the <updated>
+#     line of a citation style or CSL locale file, license files (LICENSE,
+#     LICENCE, COPYING at the top, or any file in a top-level LICENSES/
+#     folder) and phi-guard.conf's ALLOW_FILES line, as described below and
+#     in the README;
 #   - counts below MIN_CELL in summary tables, if MIN_CELL is set;
 #   - row-level data even when it has no identifiers (for example de-identified
 #     cohort study data), in any file that is not code: long runs of rows that
@@ -52,10 +63,12 @@
 #
 # Lock files from uv (uv.lock) and pixi (pixi.lock) record each package
 # download's size in bytes, and pixi its build time in milliseconds: long
-# numbers that would otherwise look like MRNs. Only those numbers are blanked,
+# numbers that would otherwise look like MRNs; uv also records when each was
+# uploaded to the package index, a full date. Only those values are blanked,
 # only in a field of the exact form the tool writes (in uv.lock, the size in a
 # { url = "https://....whl|.tar.gz|.zip", hash = "sha256:<64 hex>", size = N
-# entry; in pixi.lock, a line that is exactly two spaces then "size: <digits>"
+# entry, and the upload-time = "<date>T<time>Z" right after it; in
+# pixi.lock, a line that is exactly two spaces then "size: <digits>"
 # or "timestamp: <13 digits>", inside a "- conda: https://..." or
 # "- pypi: https://..." package entry), and only when the file's name is exactly
 # uv.lock or pixi.lock and its first line is the one that tool writes
@@ -169,8 +182,8 @@ my $DATA_EXT = qr/\.(csv|tsv|xlsx?|xlsm|ods|parquet|feather|arrow|fst|sav|dta|sa
 # released go to a model hub (the lab's Hugging Face organization), not git.
 my $WEIGHTS  = qr/\.(pt|pth|ckpt|safetensors|onnx|joblib|keras|tflite|gguf|bin|pb|msgpack|mlmodel|params|pdparams)$/i;
 my $PACKED   = qr/\.(zip|gz|tgz|bz2|xz|zst|7z|rar|tar)$/i;   # can hide anything
-my $CODE_EXT = qr/\.(r|py|sql|sh|ps1|bat|jl|m|js|ts|c|cc|cpp|h|java|go|rs|do|sas|sbatch|slurm|yml|yaml|toml)$/i;
-my $ROW_SKIP = qr/\.(r|py|sql|sh|ps1|bat|jl|m|js|ts|c|cc|cpp|h|java|go|rs|do|sas|sbatch|slurm|svg|eps|ps)$/i;  # hand-written code; vector figures
+my $CODE_EXT = qr/\.(r|py|sql|sh|ps1|bat|jl|m|js|ts|c|cc|cpp|h|java|go|rs|pl|pm|do|sas|sbatch|slurm|yml|yaml|toml)$/i;
+my $ROW_SKIP = qr/\.(r|py|sql|sh|ps1|bat|jl|m|js|ts|c|cc|cpp|h|java|go|rs|pl|pm|do|sas|sbatch|slurm|svg|eps|ps)$/i;  # hand-written code; vector figures
 # Lock files of the lab's Python package tools (uv, pixi), by exact name
 # (letter case included), that start the way the tool writes them ("version =
 # N" or "version: N"): lists of software packages whose many '}, {' or
@@ -196,10 +209,12 @@ my $PKG_CHECKSUM = qr{(?m:^)[ \t]*(?:sha256:[ ][0-9a-f]{64}|md5:[ ][0-9a-f]{32})
 # patterns (see the top of this file): by exact name, the first line the tool
 # writes, and the field holding the number (the part before the number is $1).
 my %LOCK_NUMBERS = (
-  # uv: the size of a downloaded wheel or source archive. uv before 0.7 ends
-  # the entry right after the size ("size = N }"); later versions add a comma.
+  # uv: the size of a downloaded wheel or source archive, and the time it was
+  # uploaded to the package index, if uv wrote one (upload-time = "<ISO date>
+  # T<time>Z", uv 0.7 and later). uv before 0.7 ends the entry right after the
+  # size ("size = N }"); later versions add a comma.
   'uv.lock'   => [qr/^version = \d+$/,
-                  qr/(\{ url = "https:\/\/[^"\s]+\.(?:whl|tar\.gz|zip)", hash = "sha256:[0-9a-f]{64}", size = )\d+(?=,| \})/],
+                  qr/(\{ url = "https:\/\/[^"\s]+\.(?:whl|tar\.gz|zip)", hash = "sha256:[0-9a-f]{64}", size = )\d+(?:, upload-time = "(?:19|20)\d\d-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z")?(?=,| \})/],
   # pixi: a package's size, or its build time in milliseconds (13 digits),
   # each on its own line indented by exactly two spaces, inside a package
   # entry (the lines under "- conda: https://..." or "- pypi: https://...").
@@ -208,6 +223,13 @@ my %LOCK_NUMBERS = (
 );
 my $NOTE_EXT = qr/\.(md|markdown|rmd|qmd|rst|tex|bib|cff)$/i;   # notes and documents you write
 my $SKIP_EXT = qr/\.(png|jpe?g|gif|tiff?|bmp|ico|pdf|woff2?|ttf|otf|eot)$/i;
+
+# Month names and days for the month-name date pattern.
+my $MONTH = qr/(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])/i;
+my $DAY = qr/(?:0?[1-9]|[12]\d|3[01])(?:st|nd|rd|th)?/i;
+# Numeric months and days, for dates written in digits.
+my $MM = qr/(?:0?[1-9]|1[0-2])/;
+my $DD = qr/(?:0?[1-9]|[12]\d|3[01])/;
 
 my %PATTERNS = (
   'an SSN'             => qr/\b\d{3}-\d{2}-\d{4}\b/,
@@ -235,8 +257,29 @@ my %PATTERNS = (
   'an MRN-like number' => qr/(?<![A-Za-z0-9.])\d{7,}(?![A-Za-z0-9])(?!\.0*[1-9])|[Mm][Rr][Nn][\s_.:#=-]*\d{7,}|(?<![A-Za-z0-9_])[Mm][Rr][Nn][\s:#=_.-]*\d{3,4}-\d{3,4}(?:-\d{2,4})?(?![\d-])|(?<![A-Za-z0-9])[Xx]\d{7,}(?![A-Za-z0-9])/,
   'a phone number'     => qr/\(?\b\d{3}\)?[-. ]\d{3}[-. ]\d{4}\b/,
   'an email address'   => qr/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/,
-  'a full date (ISO)'  => qr/\b(?:19|20)\d{2}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\b/,
-  'a full date (US)'   => qr{\b(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])/(?:19|20)?\d{2}\b},
+  # Dates, in three shapes. Each is bounded by letters and digits, not by \b,
+  # which treats _ as part of a word and so let labs_<date>.csv pass. A date
+  # run straight onto a letter or digit (dob<date>) still passes, except an
+  # ISO time: <date>T14:30 is caught.
+  # Year first: 2024-03-05, 2024_03_05, 2024/03/05, 2024-3-5, 20240305T1430
+  # (a compact ISO time; 8 digits alone are an MRN-like number), 2024.03.05 (with
+  # dots, two digits each, so version numbers such as 2023.7.22 pass).
+  'a full date (year first)' => qr{(?<![A-Za-z0-9])(?:19|20)\d{2}(?:([-_/])(?:0?[1-9]|1[0-2])\g{-1}(?:0?[1-9]|[12]\d|3[01])|\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01]))(?:(?![A-Za-z0-9])|(?=T\d))|(?<![A-Za-z0-9])(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])(?=T\d)},
+  # Year last, month or day first (one of the two must be 12 or less, so
+  # splits such as 20/20/60 pass): 3/5/2024, 3/5/24, 25/12/2024 (day first
+  # with a four-digit year only, so 20/10/70 passes), 03-05-2024, 05.03.2024
+  # (with - or ., a four-digit year only; also after a word and a hyphen,
+  # scan-03-05-2024, but not after a number, so 1.03.05.2024 passes).
+  'a full date (year last)'  => qr{(?<![A-Za-z0-9])(?:$MM/$DD/(?:19|20)?\d{2}|$DD/$MM/(?:19|20)\d{2})(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<![0-9][.-])(?:$MM-$DD|$DD-$MM)-(?:19|20)\d{2}(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?<![0-9][.-])(?:$MM\.$DD|$DD\.$MM)\.(?:19|20)\d{2}(?![A-Za-z0-9])},
+  # Month names, any letter case and order: March 5, 2024; March 5 , 2024;
+  # Mar-05-2024; 5 March 2024; 5th of March 2024; 5-Mar-2024; 5-Mar-24
+  # (Excel); 05MAR2024 and 05MAR24 (SAS date9 and date7); 05/Mar/2024 (web
+  # server logs); March 5, '24; 2024 Mar 05 and 2024Mar05 (year first, the
+  # month capitalized, so "in 2020 may 3 patients" passes); _ between the
+  # parts (visit_Mar_05_2024); a time between day and year (Tue Mar 5
+  # 14:00:00 2024, as ctime, R's date() and git log print). A month and year
+  # alone passes.
+  'a full date (month name)' => qr{(?<![A-Za-z])$MONTH\.?(?:\s+|[-/._])$DAY(?:\s*,\s*|\s+|[-/._]\s*)(?:(?:19|20)\d{2}(?![0-9])|'\d{2}(?![0-9]))|(?<![A-Za-z0-9.])$DAY(?:\s+of)?(?:\s+|[-/._])?$MONTH\.?(?:\s*,\s*|\s+|[-/._]\s*)?(?:19|20)\d{2}(?![0-9])|(?<![A-Za-z0-9.])$DAY\s+$MONTH\.?\s+'\d{2}(?![0-9])|(?<![A-Za-z0-9.])(?:0?[1-9]|[12]\d|3[01])([-/]?)$MONTH\g{-1}\d{2}(?![A-Za-z0-9])|(?<![A-Za-z0-9])(?:19|20)\d{2}(?:\s+|[-/._])?(?-i:(?=[A-Z]))$MONTH\.?(?:\s+|[-/._])?$DAY(?![A-Za-z0-9])|(?<![A-Za-z])$MONTH\s+$DAY\s+\d{1,2}:\d\d(?::\d\d)?\s+(?:[A-Za-z]{3,4}\s+)?(?:19|20)\d{2}(?![0-9])}i,
 );
 # Provenance tokens (see the top of this file). Removed before the PHI
 # patterns run, so only their own digits are let through.
@@ -244,10 +287,38 @@ my $TOKEN_DATE = qr/(?:19|20)\d\d(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])/;
 my $EXTRACT_TOKEN = qr/\[nclr-extract:$TOKEN_DATE:[0-9a-f]{8}\]/;
 my $TOKEN = qr/$EXTRACT_TOKEN|\[t:$TOKEN_DATE-(?:[01]\d|2[0-3])[0-5]\d\]|\[sha256:[0-9a-f]{64}\]/;
 my $EXTRACT_LINE = qr/^$EXTRACT_TOKEN [^\s](?:[^\t]{0,78}[^\s])?$/;
+# The registry's snapshot and extract names carry the database pull date:
+# nclr_YYYY-MM-DD and rdw_YYYY-MM-DD, each optionally followed by .<n>. Only
+# the date in exactly that form is removed (with nothing but a dot and
+# digits, or a character other than a letter or digit, after it), also where
+# a report's name carries the extract's (study_class_review_nclr_<date>.1.csv).
+# bioRxiv and medRxiv IDs carry the posting date, dotted, then a number of
+# 6 to 8 digits and maybe a version: YYYY.MM.DD.<digits>[v<n>], alone in a
+# citation (medRxiv 2024;YYYY.MM.DD.<digits>) or in a DOI (10.1101/...). Only
+# a date in exactly that form is let through.
+my $PREPRINT_ID = qr{(?<![A-Za-z0-9.])(?:19|20)\d\d\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])(?=\.\d{6,8}(?:v\d+)?(?![A-Za-z0-9_]))};
+# Calendar versions (certifi 2023.11.17, ca-certificates 2024.03.11) look like
+# dotted dates. One passes only as a version: after version = or version: (as
+# lock files and package metadata write it), in a pip requirement (a package
+# name with no space before == ~= >= <= !=, at the start of a line or after a
+# quote, [ or comma, as requirements files and pyproject.toml write it, so
+# "dob >= <date>" in code is still flagged), as "- name=<version>" in a conda
+# environment*.yml, or in a package file's download URL: a wheel
+# (.../certifi-2023.11.17-py3-none-any.whl), a conda package with its build
+# string (.../ca-certificates-2024.03.11-h06a4308_0.conda), or a source
+# archive on PyPI (files.pythonhosted.org/.../certifi-2023.11.17.tar.gz).
+my $DOTTED = qr/(?:19|20)\d\d\.(?:0[1-9]|1[0-2])\.(?:0[1-9]|[12]\d|3[01])/;
+my $VERSION_DATE = qr{(?:(?<![A-Za-z_])(?i:version)"?\s*[=:]\s*["']?|(?:^\s*|["'\[,]\s*)[A-Za-z0-9][A-Za-z0-9_.-]*(?:\[[^\]]*\])?(?:==|~=|>=|<=|!=)\s*)\K$DOTTED(?![A-Za-z0-9])|https?://[^\s"']*/[A-Za-z0-9_.]+(?:-[A-Za-z_][A-Za-z0-9_.]*)*-\K$DOTTED(?=-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+-[A-Za-z0-9_.]+\.whl(?![A-Za-z0-9])|-[A-Za-z0-9_]+\.(?:conda|tar\.bz2)(?![A-Za-z0-9]))|https?://(?:files\.pythonhosted\.org|pypi\.org)/[^\s"']*/[A-Za-z0-9_.-]+-\K$DOTTED(?=\.tar\.gz(?![A-Za-z0-9]))};
+my $CONDA_PIN = qr{^\s*-\s+[A-Za-z0-9_.-]+=\K$DOTTED(?![A-Za-z0-9])};   # in environment*.yml only
+my $SNAPSHOT_NAME = qr/(?<![A-Za-z0-9])(nclr|rdw)_(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?=\.\d+(?![A-Za-z0-9])|[^A-Za-z0-9.]|\.(?!\d)|$)/;
 
-my @CODE_PATTERNS = ('an SSN', 'an MRN-like number', 'a phone number');
+# Full dates are checked in every file: a date pasted into a README, a worked
+# example or a code comment can be a date of service as easily as one in an
+# output. Email addresses are left out of code, which names its authors.
+my @CODE_PATTERNS = ('an SSN', 'an MRN-like number', 'a phone number', 'a full date (year first)', 'a full date (year last)',
+                     'a full date (month name)');
 my @NOTE_PATTERNS = (@CODE_PATTERNS, 'an email address');
-my @ALL_PATTERNS  = (@NOTE_PATTERNS, 'a full date (ISO)', 'a full date (US)');
+my @ALL_PATTERNS  = @NOTE_PATTERNS;
 
 # ---- Files to check ----
 my @files;
@@ -284,6 +355,7 @@ sub size_bytes {
 }
 
 my $N = $conf{MAX_TABLE_ROWS};
+my $MAX_HITS = 50;   # lines listed for each PHI pattern in a file; the rest are counted
 my @problems;
 
 for my $f (@files) {
@@ -305,6 +377,16 @@ for my $f (@files) {
     if ($f =~ $WEIGHTS) { push @problems, "$f: model weights; they stay on lab storage, and models the data use agreement allows to be released go on the lab's Hugging Face, not in git"; next }
     if ($f =~ /\.nb\.html$/i || $f =~ m{(^|/)(_freeze|[^/]*_cache)/}) {
       push @problems, "$f: R Notebook, knitr cache or Quarto freeze file; these store results computed from the data"; next;
+    }
+  }
+  # The file's name and folders get the PHI patterns too (a file named for a
+  # patient's ID or scan date), unless ALLOW_FILES lists it. Provenance tokens
+  # and the registry's snapshot names are let through as in the text below.
+  unless ($ok) {
+    my $name = $f =~ s/$TOKEN/[token]/gr =~ s/$SNAPSHOT_NAME/$1_[date]/gr;
+    # Not email addresses: image names such as logo@2x.png look like one.
+    for my $p (grep { $_ ne 'an email address' } @ALL_PATTERNS) {
+      push @problems, "$f: the file's name looks like $p (rename it, or ask Venk to list it in ALLOW_FILES)" if $name =~ $PATTERNS{$p};
     }
   }
   my $mb = size_bytes($f) / 1048576;
@@ -355,13 +437,33 @@ for my $f (@files) {
   my $renv = $f =~ m{(?:^|/)renv\.lock$} && @lines >= 2 && $lines[0] eq '{' && $lines[1] eq '  "R": {';
   my ($in_packages, $past_packages) = (0, 0);
 
-  # PHI-looking text: the first hit of each pattern in each file.
-  # Code and notes are written by hand, where dates are usually harmless (a
-  # cutoff date, a dated plan); outputs and anything else get every pattern.
+  # PHI-looking text: every line that matches a pattern (up to $MAX_HITS
+  # lines of each pattern in a file, then a count of the rest), so one pass
+  # shows everything to fix. Every file
+  # gets every pattern, except email addresses in code.
   my @pats = $f =~ $CODE_EXT ? @CODE_PATTERNS : $f =~ $NOTE_EXT ? @NOTE_PATTERNS : @ALL_PATTERNS;
+  # A license file (LICENSE, LICENCE or COPYING, optionally .md or .txt, at
+  # the top of the repository or in a top-level LICENSES/ folder) is
+  # published text whose dates are the license's own (the GPL's "29 June
+  # 2007"): the date patterns skip it; every other check still applies.
+  @pats = grep { !/full date/ } @pats if $f =~ m{^(?:LICENSES/[^/]+|(?:LICEN[CS]E|COPYING)(?:\.(?:md|txt))?)$};
+  my $cff = $f =~ m{(?:^|/)CITATION\.cff$};
+  my $conda_env = $f =~ m{(?:^|/)environment[^/]*\.ya?ml$};
+  my $csl = $f =~ m{(?:\.csl|(?:^|/)locales-[A-Za-z-]+\.xml)$};
   my %seen;
   for my $i (0 .. $#lines) {
-    my $line = $lines[$i] =~ s/$TOKEN/[token]/gr;   # provenance tokens only
+    # Provenance tokens, snapshot names and calendar versions only (preprint
+    # IDs and lock-file fields below).
+    my $line = $lines[$i] =~ s/$TOKEN/[token]/gr =~ s/$SNAPSHOT_NAME/$1_[date]/gr =~ s/$VERSION_DATE/[version]/gr;
+    $line =~ s/$CONDA_PIN/[version]/ if $conda_env;
+    # uv.lock's exclude-newer setting (uv lock --exclude-newer): a cutoff for
+    # package releases, on its own line exactly as uv writes it.
+    $line =~ s/^(exclude-newer = ")(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T\d\d:\d\d:\d\d(?:\.\d+)?Z(")$/$1\[date]$2/ if $lock_field && $lock_name eq 'uv.lock';
+    # A preprint ID's date: with an 8-digit number (bioRxiv and medRxiv's
+    # current form), anywhere; with 6 or 7 digits, which could be a time of
+    # day, only in a 10.1101/ DOI or on a line naming bioRxiv or medRxiv.
+    if ($line =~ /biorxiv|medrxiv/i) { $line =~ s/$PREPRINT_ID/[date]/g }
+    else { $line =~ s/(?<=10\.1101\/)$PREPRINT_ID/[date]/g; $line =~ s/$PREPRINT_ID(?=\.\d{8}(?:v\d+)?(?![A-Za-z0-9_]))/[date]/g }
     $in_entry = $line =~ $lock_entry ? 1 : $line =~ /^\S/ ? 0 : $in_entry if $lock_entry;
     $line =~ s/$lock_field/${1}[n]/g if $lock_field && (!$lock_entry || $in_entry);   # lock-file sizes and build times only
     if ($renv) {                                    # renv.lock: package text values only
@@ -378,12 +480,27 @@ for my $f (@files) {
       # (one with "@" in it, which could hold a login, is checked).
       $line =~ s{^(        "URL": )"https://[^"\s@]*"(,?)$}{$1"[url]"$2} if !$in_packages && !$past_packages;
     }
+    # CITATION.cff: the release date, a line of exactly date-released: and an
+    # ISO date (quoted or not), which the citation format requires.
+    $line =~ s/^(date-released:[ \t]*)(["']?)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])\2[ \t]*$/$1\[date]/ if $cff;
+    # A citation style (.csl) or CSL locale file (locales-xx-XX.xml): its
+    # last-updated time, a line of exactly <updated>, an ISO date and time,
+    # and </updated>, which the CSL format requires.
+    $line =~ s/^(\s*<updated>)(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])T\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)?(<\/updated>\s*)$/$1\[date]$2/ if $csl;
     next if $line =~ /phi-ok/;
     next if $line =~ m{"image/(png|jpeg|gif|svg\+xml)"};   # notebook plot data
+    # phi-guard.conf's ALLOW_FILES line (the one in effect) names files Venk
+    # has exempted, whose names may hold a date (ecg-databases' dated review
+    # workbooks): the date patterns skip it; the others still apply.
+    my $allow_line = $f eq 'phi-guard.conf' && $line =~ /^\s*ALLOW_FILES\s*=\s*(.*?)\s*$/ && $1 eq $conf{ALLOW_FILES};
     for my $p (@pats) {
-      next if $seen{$p};
-      if ($line =~ $PATTERNS{$p}) { push @problems, sprintf("%s:%d: looks like %s", $f, $i + 1, $p); $seen{$p} = 1 }
+      next if $allow_line && $p =~ /full date/;
+      next unless $line =~ $PATTERNS{$p};
+      push @problems, sprintf("%s:%d: looks like %s", $f, $i + 1, $p) if ++$seen{$p} <= $MAX_HITS;
     }
+  }
+  for my $p (@pats) {
+    push @problems, sprintf("%s: %d more lines look like %s", $f, $seen{$p} - $MAX_HITS, $p) if ($seen{$p} // 0) > $MAX_HITS;
   }
 
   # Row-level data, which may carry no identifiers at all (de-identified cohort
@@ -529,6 +646,11 @@ Remove them, or move the data to lab storage. Then:
     seed, a published sample size): add the text phi-ok in a comment on that
     line, and say so in the commit message. Never in a lock file (see the
     note above). AI assistants add phi-ok only as AGENTS.md allows;
+  - a date in an example: write it as a placeholder, <YYYY-MM-DD>; a
+    date-conversion origin: a constant such as UNIX_EPOCH <- .Date(0) (see
+    the README, "Dates in notes and code"); a date about the project, not a
+    person: the month alone (November 2026) needs nothing;
+  - a file whose name looks like PHI: rename it;
   - a notebook with outputs: clear them (for example with nbstripout);
   - a large published table that is not about individuals (a lookup table,
     genome-wide summary statistics): ask Venk to list it in ALLOW_FILES in
