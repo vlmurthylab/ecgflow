@@ -134,6 +134,66 @@ $ uv run scripts/train-mvtst-ptbxl_rhythm1d.sh
 $ uv run scripts/train-mvtst-ptbxl_form1d.sh
 ```
 
+## Pretraining-scale study (JAMIA 2026)
+
+Code for: Sriram R, Nenadic I, et al. Scaling ECG foundation models and
+identifying a threshold for effective representation learning. *J Am Med
+Inform Assoc.* 2026. https://doi.org/10.1093/jamia/ocag213
+
+### Pretraining at a given scale
+
+`SCALE` sets the number of MIMIC-IV-ECG training ECGs: `50k`, `100k`,
+`200k`, `400k`, `600k`, `800k` or `full` (the default, `800k`, and `full` both
+use every record). The subset is the first records in sorted order, so it is
+the same on every run.
+
+```
+$ SCALE=200k uv run scripts/pretrain-mtsm-mimic.sh
+```
+
+### PTB-XL fine-tuning
+
+The JAMIA PTB-XL runs fine-tuned from `model_best.pth.tar`.
+To reproduce these runs, make local copies of the corresponding
+PTB-XL fine-tuning scripts, select the desired pretraining experiment
+using `PRETRAINED_EXP`, and replace `last.safetensors` with
+`model_best.pth.tar` in the `--pretrained-path` argument.
+The distributed scripts retain `last.safetensors` as their default
+to preserve reproduction of the NEJM AI study.
+
+### EchoNext structural heart disease
+
+Download [EchoNext](https://physionet.org/content/echonext/) from PhysioNet
+(restricted access; sign its data use agreement) and put
+`EchoNext_{train,val,test}_waveforms.npy` and `echonext_metadata_100k.csv` in
+`data/echonext/`. The loader reads each raw 12-lead ECG and resamples it
+from 250 to 500 Hz using `scipy.signal.resample_poly` (up=2, down=1).
+It then retains leads I, II and V1-V6 and normalizes them once using
+the fixed EchoNext constants. Unnormalized 5000-sample ECGs skip
+resampling.
+The 12 binary labels are listed in `ECHONEXT_LABELS` in
+`ecgflow/data.py`. EchoNext needs a version of
+[pytorch-image-models-ecgflow](https://github.com/vlmurthylab/pytorch-image-models-ecgflow)
+that lists `echonext` among its ECGFlow datasets.
+
+```
+# Fine-tune an SSL-pretrained encoder (top 4 blocks and head)
+$ SEED=42 MODE=pretrained PRETRAINED_PATH=experiments/mimic/mtsm-p50-d12-h8/model_best.pth.tar \
+    uv run scripts/fine-tune-mvtst-echonext1d.sh
+
+# Non-pretrained control (all layers trained from random weights)
+$ SEED=42 MODE=scratch uv run scripts/fine-tune-mvtst-echonext1d.sh
+```
+
+The script selects the checkpoint with the best validation AUROC, then writes
+per-label and macro AUROC and average precision on the test split to the
+experiment folder under `experiments/echonext/`. That folder also gets
+per-ECG test predictions; like everything under `experiments/`, it stays out of
+git. `DATAROOT` and `EXPHOME` override the data and output folders.
+
+To check the EchoNext loader without the data:
+`uv run python tests/test_echonext.py`.
+
 # Pretrained models
 
 The following pytorch pretrained models used in our paper are

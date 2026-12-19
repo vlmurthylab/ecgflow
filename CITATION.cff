@@ -1,8 +1,8 @@
 cff-version: 1.2.0
-message: "If you use ECGFlow, please cite the NEJM AI article below."
+message: "If you use ECGFlow, please cite the NEJM AI article below. If you use the pretraining-scale or EchoNext code, please also cite the JAMIA article listed under references."
 title: "ECGFlow: a foundation model for ECG-based assessment of cardiac and coronary function"
 type: software
-version: "1.0.0"
+version: "1.1.0"
 license: Apache-2.0
 repository-code: "https://github.com/vlmurthylab/ecgflow"
 keywords:
@@ -44,3 +44,27 @@ preferred-citation:
   issue: 12
   start: AIoa2500164
   doi: "10.1056/AIoa2500164"
+references:
+  - type: article
+    title: "Scaling ECG foundation models and identifying a threshold for effective representation learning"
+    authors:
+      - family-names: Sriram
+        given-names: Raghav
+      - family-names: Nenadic
+        given-names: Ivan
+      - family-names: Shahrabani
+        given-names: Elan
+      - family-names: Goonewardena
+        given-names: Sascha N.
+      - family-names: Yao
+        given-names: Shanshan
+      - family-names: Farrell
+        given-names: Brennen
+      - family-names: Loring
+        given-names: Zak
+      - family-names: Murthy
+        given-names: Venkatesh L.
+        orcid: "https://orcid.org/0000-0002-7901-1321"
+    journal: "Journal of the American Medical Informatics Association"
+    year: 2026
+    doi: "10.1093/jamia/ocag213"

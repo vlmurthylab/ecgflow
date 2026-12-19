@@ -1,4 +1,5 @@
 import ast
+import os
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -324,6 +325,20 @@ class EcgMimicIvData(EcgBaseWfdbData):
                 recs = fp.readlines()
                 record_list += [(parent/it.strip()) for it in recs]
         record_list.sort()
+
+        # Optional pretraining-scale subset (JAMIA 2026 scaling study), taken
+        # from the sorted list before the train/val split so it is the same on
+        # every run. scripts/pretrain-mtsm-mimic.sh sets it from SCALE.
+        num_records = os.environ.get('ECGFLOW_MIMIC_NUM_RECORDS')
+        if num_records:
+            num_records = int(num_records)
+            if num_records <= 0:
+                raise ValueError('ECGFLOW_MIMIC_NUM_RECORDS must be positive, '
+                                 f'got {num_records}')
+            print(f'[EcgMimicIvData] Using first {num_records} of '
+                  f'{len(record_list)} MIMIC-IV-ECG records.')
+            record_list = record_list[:num_records]
+
         id_list = [f'{it.parent.parent.stem}-{it.parent.stem}' 
                    for it in record_list]
         record_list = [it.as_posix() for it in record_list]
@@ -521,6 +536,66 @@ class EcgPtbxlRhythmData(EcgPtbxlData):
         self.config.update(dict(task='classification'))
 
         
+# EchoNext (PhysioNet, restricted access): 12-lead, 10 s, 250 Hz waveforms in
+# split-specific arrays EchoNext_{train,val,test}_waveforms.npy, labels in
+# echonext_metadata_100k.csv. The 12 binary structural heart disease labels:
+ECHONEXT_METADATA_FILE = "echonext_metadata_100k.csv"
+ECHONEXT_LABELS = [
+    "lvef_lte_45_flag",
+    "lvwt_gte_13_flag",
+    "aortic_stenosis_moderate_or_greater_flag",
+    "aortic_regurgitation_moderate_or_greater_flag",
+    "mitral_regurgitation_moderate_or_greater_flag",
+    "tricuspid_regurgitation_moderate_or_greater_flag",
+    "pulmonary_regurgitation_moderate_or_greater_flag",
+    "rv_systolic_dysfunction_moderate_or_greater_flag",
+    "pericardial_effusion_moderate_large_flag",
+    "pasp_gte_45_flag",
+    "tr_max_gte_32_flag",
+    "shd_moderate_or_greater_flag",
+]
+# Scaling constants over leads I, II, V1-V6 and all three splits, as in the
+# paper ("computed across the dataset").
+ECHONEXT_8CHANNEL_MEAN = dict(rest=0.0013348379)
+ECHONEXT_8CHANNEL_SD = dict(rest=0.9526673573)
+
+
+class EcgEchoNextData(object):
+    """EchoNext labels for one split; waveforms are read by
+    `datasets.EcgEchoNextDataset`. Only the 8-lead input is supported."""
+
+    def __init__(self, data_dir=None, use_split='train', ykey=ECHONEXT_LABELS,
+                 trim_channels=False, transform=None, **kwargs):
+        self.data_dir = Path(data_dir)
+        if not self.data_dir.exists():
+            raise ValueError('`data_dir` not found')
+        if not trim_channels:
+            raise ValueError('EchoNext supports 8-lead input only: use '
+                             '--input-size 1 8 5000')
+        self.use_split = 'val' if use_split == 'validation' else use_split
+        if self.use_split not in ('train', 'val', 'test'):
+            raise ValueError(f'Unknown EchoNext split: {use_split}')
+        self.ykey = list(ykey)
+        self.trim_channels = trim_channels
+        self.xkey_name = ['rest']
+        self.mean = ECHONEXT_8CHANNEL_MEAN
+        self.std = ECHONEXT_8CHANNEL_SD
+        self.transform = transform
+        self.config = dict(task='classification')
+
+        df = pd.read_csv(self.data_dir / ECHONEXT_METADATA_FILE)
+        df = df[df['split'] == self.use_split].reset_index(drop=True)
+        missing = [yk for yk in self.ykey if yk not in df.columns]
+        if missing:
+            raise ValueError(f'Missing EchoNext label column(s): {missing}')
+        self.id_list = df['ecg_key'].values
+        self.label_data = df[self.ykey].astype(np.float32).values
+        self.classes = np.array(self.ykey)
+
+    def __len__(self):
+        return len(self.id_list)
+
+
 data_factory = dict(mimic=EcgMimicIvData,
                     ptbxl_allscp=EcgPtbxlAllScpData,
                     ptbxl_diag=EcgPtbxlDiagnosticData,
@@ -528,5 +603,6 @@ data_factory = dict(mimic=EcgMimicIvData,
                     ptbxl_superdiag=EcgPtbxlSuperDiagnosticData,
                     ptbxl_form=EcgPtbxlFormData,
                     ptbxl_rhythm=EcgPtbxlRhythmData,
+                    echonext=EcgEchoNextData,
                     )
 
