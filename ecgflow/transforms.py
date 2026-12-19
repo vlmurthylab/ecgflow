@@ -146,6 +146,9 @@ def create_transforms(dataset, input_size):
     For continous scalar covariates, an extra key 'covar' will provide a list
     of transforms.
     """
+    # EchoNext tensors are already resampled and scaled by the dataset.
+    if dataset.__class__.__name__ == 'EcgEchoNextDataset':
+        return None
     tfd = {}
     d = dataset.data
     if len(input_size) == 2:

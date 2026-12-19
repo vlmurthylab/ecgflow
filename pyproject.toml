@@ -1,6 +1,6 @@
 [project]
 name = "ecgflow"
-version = "1.0.0"
+version = "1.1.0"
 description = "A foundation model for ECG-based assessment of cardiac and coronary function"
 readme = "README.md"
 authors = [
