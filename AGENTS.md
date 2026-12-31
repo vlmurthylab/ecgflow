@@ -59,6 +59,12 @@ At the start of a session, turn the hook on: `git config core.hooksPath hooks` (
 - R or Python, written to be read: comment anything non-obvious. Scripts in `code/` should run in order from a clean start.
 - Record the versions of packages that affect results (for example, a package's release tag) in the README or with the results.
 - Prefer simple, boring solutions.
+- Before modifying code, trace all affected callers, dependencies and downstream consumers.
+- When fixing bugs, identify and address the root cause in shared code wherever possible.
+- Add focused tests for new nontrivial logic and regression tests for bug fixes using stand-in data.
+- Document deliberate shortcuts, their limitations and when they should be revisited.
+- Include computational performance, memory usage and downstream consequences in code reviews.
+- Report explicitly what was verified, what remains untested and any known limitations.
 - **Before calling a pull request ready to merge:**
   1. Bring in `main` if it has moved and resolve conflicts.
   2. Read and address every PR comment and review thread.
